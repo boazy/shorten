@@ -12,7 +12,7 @@ color-eyre = "0.6.3"
 itertools = "0.14.0"
 regex = "1"
 tap = "1"
-xdg = "2.5.2"
+directories = "6"
 
 # The profile that 'dist' will build with
 [profile.dist]

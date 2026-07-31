@@ -1,7 +1,7 @@
 use crate::abbrev::{Abbreviation, Abbreviator};
-use eyre::Context;
+use directories::ProjectDirs;
+use eyre::{bail, Context};
 use std::borrow::Cow;
-use xdg::BaseDirectories;
 
 pub struct Shortener {
     desired_max_length: usize,
@@ -10,10 +10,11 @@ pub struct Shortener {
 
 impl Shortener {
     pub fn new(desired_max_length: usize) -> eyre::Result<Shortener> {
-        let base_dirs =
-            BaseDirectories::with_prefix("shorten").context("Failed to get base directories")?;
+        let Some(project_dirs) = ProjectDirs::from("", "", "shorten") else {
+            bail!("Failed to determine platform config directories");
+        };
 
-        let abbrev_path = base_dirs.get_config_file("abbrev.lst");
+        let abbrev_path = project_dirs.config_dir().join("abbrev.lst");
         let abbreviator = if abbrev_path.exists() {
             Abbreviator::try_from_file(&abbrev_path).context("Failed to load abbreviations")?
         } else {
