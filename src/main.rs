@@ -12,7 +12,7 @@ fn main() -> eyre::Result<()> {
     let desired_max_length = match args().skip(1).exactly_one() {
         Ok(arg) => arg,
         Err(_) => {
-            eprintln!("Usage: shortener <desired_max_length>");
+            eprintln!("Usage: shorten <desired_max_length>");
             std::process::exit(1);
         }
     };
