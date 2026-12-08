@@ -60,7 +60,7 @@ This is a Rust command-line text shortening utility called "shorten". It takes t
 - `itertools` - Iterator utilities
 - `regex` - Pattern matching for abbreviations
 - `tap` - Method chaining utilities
-- `xdg` - Cross-platform config directory handling
+- `etcetera` - Config directory lookup (XDG on macOS/Linux, Known Folders on Windows)
 
 ### Test Structure
 
