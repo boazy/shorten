@@ -43,75 +43,70 @@ impl Shortener {
             return Cow::Borrowed(trimmed);
         }
 
-        let words = trimmed.split_whitespace();
-        let mut prev_word: Option<&str> = None;
+        let words: Vec<EnclosedWord> = trimmed.split_whitespace().map(process_enclosed_word).collect();
         let mut abbreviated = String::with_capacity(trimmed.len());
-        for word in words {
-            let enclosed = process_enclosed_word(word);
-
-            // Attempt raw enclosed abbreviation before removing enclosing
-            if enclosed.is_enclosed() {
-                if let Some(found_prev_word) = prev_word {
-                    self.abbrev_or_add(&mut abbreviated, found_prev_word);
-                    prev_word = None;
+        let mut i = 0;
+        // Leftmost-longest: at each position try the longest phrase first.
+        'words: while i < words.len() {
+            let longest = MAX_PHRASE_WORDS.min(words.len() - i);
+            for len in (1..=longest).rev() {
+                if self.attempt_phrase(&mut abbreviated, trimmed, &words[i..i + len]) {
+                    i += len;
+                    continue 'words;
                 }
-                if !self.attempt_abbrev(&mut abbreviated, word) {
-                    // Remove enclosing and try word individually
-                    let abbrev = self.abbreviator.abbreviate(enclosed.word);
-                    match abbrev {
-                        Some(abbrev) => {
-                            if !abbrev.text.is_empty() {
-                                abbreviated.add_with_space(enclosed.openers);
-                                abbreviated.add_abbrev(abbrev);
-                                abbreviated.push_str(enclosed.closers);
-                            }
-                        }
-                        None => {
-                            abbreviated.add_with_space(enclosed.openers);
-                            self.abbrev_or_add(&mut abbreviated, enclosed.word);
-                            abbreviated.push_str(enclosed.closers);
-                        }
-                    }
-                }
-                continue;
             }
-
-            let Some(found_prev_word) = prev_word else {
-                prev_word = Some(word);
-                continue;
-            };
-
-            let pair_of_words = format!("{} {}", found_prev_word, word);
-            if self.attempt_abbrev(&mut abbreviated, &pair_of_words) {
-                prev_word = None;
-            } else {
-                // Attempt to abbreviate the previous word and save the current word for later
-                self.abbrev_or_add(&mut abbreviated, found_prev_word);
-                prev_word = Some(word);
-            }
-        }
-
-        // If there's a word left over, add it to the output (abbreviated or not)
-        if let Some(prev_word) = prev_word {
-            self.abbrev_or_add(&mut abbreviated, prev_word);
+            abbreviated.add_with_space(words[i].raw);
+            i += 1;
         }
 
         Cow::Owned(abbreviated)
     }
 
-    fn attempt_abbrev(&self, abbreviated: &mut String, text: &str) -> bool {
-        self.abbreviator
-            .abbreviate(text)
-            .map(|abbrev| abbreviated.add_abbrev(abbrev))
-            .is_some()
-    }
-
-    fn abbrev_or_add(&self, abbreviated: &mut String, text: &str) {
-        match self.abbreviator.abbreviate(text) {
-            Some(abbrev) => abbreviated.add_abbrev(abbrev),
-            None => abbreviated.add_with_space(text),
+    /// Abbreviates `phrase` as written (enclosing included), then without the
+    /// first word's openers and the last word's closers, which are preserved.
+    fn attempt_phrase(&self, abbreviated: &mut String, text: &str, phrase: &[EnclosedWord]) -> bool {
+        let (first, last) = (&phrase[0], &phrase[phrase.len() - 1]);
+        // Enclosing inside a phrase ends one group and starts another: no match.
+        let crosses_enclosing = phrase[..phrase.len() - 1].iter().any(|w| !w.closers.is_empty())
+            || phrase[1..].iter().any(|w| !w.openers.is_empty());
+        if crosses_enclosing {
+            return false;
         }
+
+        // Words are slices of `text`, so the phrase is the span between them;
+        // the abbreviator normalizes the whitespace inside it.
+        let start = offset_in(text, first.raw);
+        let end = offset_in(text, last.raw) + last.raw.len();
+        if let Some(abbrev) = self.abbreviator.abbreviate(&text[start..end]) {
+            abbreviated.add_abbrev(abbrev);
+            return true;
+        }
+
+        if !first.is_enclosed() && !last.is_enclosed() {
+            return false;
+        }
+        let inner = &text[start + first.openers.len()..end - last.closers.len()];
+        if inner.is_empty() {
+            return false;
+        }
+        let Some(abbrev) = self.abbreviator.abbreviate(inner) else {
+            return false;
+        };
+        if !abbrev.text.is_empty() {
+            abbreviated.add_with_space(first.openers);
+            abbreviated.add_abbrev(abbrev);
+            abbreviated.push_str(last.closers);
+        }
+        true
     }
+}
+
+/// Longest word sequence matched against a single abbreviation.
+const MAX_PHRASE_WORDS: usize = 4;
+
+/// Byte offset of `part`, which must be a subslice of `text`.
+fn offset_in(text: &str, part: &str) -> usize {
+    part.as_ptr() as usize - text.as_ptr() as usize
 }
 
 trait AddWithSpace {
@@ -169,7 +164,7 @@ impl Enclosing for char {
 }
 
 struct EnclosedWord<'a> {
-    word: &'a str,
+    raw: &'a str,
     openers: &'a str,
     closers: &'a str,
 }
@@ -181,10 +176,13 @@ impl EnclosedWord<'_> {
 }
 
 fn process_enclosed_word(input: &str) -> EnclosedWord<'_> {
+    // Enclosing characters are ASCII, so char counts equal byte lengths.
     let opener_len = input.chars().take_while(|c| c.is_opener()).count();
-    let closer_len = input.chars().rev().take_while(|c| c.is_closer()).count();
+    // Count closers only after the openers, so a word made only of enclosing
+    // characters (e.g. `*`) does not overlap them.
+    let closer_len = input[opener_len..].chars().rev().take_while(|c| c.is_closer()).count();
     EnclosedWord {
-        word: &input[opener_len..input.len() - closer_len],
+        raw: input,
         openers: &input[..opener_len],
         closers: &input[input.len() - closer_len..],
     }
@@ -196,9 +194,14 @@ mod tests {
     use crate::abbrev::Abbreviator;
     use crate::shortener::Shortener;
 
+    fn shortener(rules: &str) -> Shortener {
+        let abbreviator = Abbreviator::from_lines(rules.lines()).unwrap();
+        Shortener::with_abbreviator(10, abbreviator).unwrap()
+    }
+
     #[test]
     fn test_shorten() {
-        let lines: Vec<&str> = r#"
+        let shortener = shortener(r#"
             Architecture              = arch
             Learning                  = learn
             Audience                  = audn
@@ -215,9 +218,7 @@ mod tests {
             Rescheduled =
             [Monthly] = [M]
             [Weekly] = [W]
-        "#.split('\n').collect();
-        let abbreviator = Abbreviator::from_lines(lines.into_iter()).unwrap();
-        let shortener = Shortener::with_abbreviator(10, abbreviator).unwrap();
+        "#);
 
         let input = vec![
             "Architecture Section Learning Session",
@@ -236,6 +237,33 @@ mod tests {
         for (input, expected) in zip(input, expected) {
             let shortened = shortener.shorten(input);
             assert_eq!(shortened, expected);
+        }
+    }
+
+    #[test]
+    fn test_phrases_up_to_four_words() {
+        let shortener = shortener(r#"
+            Program                   = Prg
+            Working Session           = WorkSesn
+            US and Tokyo              = 米日
+            Big Room                  = BR
+            Big Room Planning Event   = BRPE
+            One Two Three Four Five   = 5
+            Access Token              = AT
+        "#);
+
+        let cases = [
+            ("Indigo Program | Working Session (US and Tokyo)", "Indigo Prg | WorkSesn (米日)"),
+            ("Sync US  and   Tokyo", "Sync 米日"),
+            ("Quarterly Big Room Planning Event", "Quarterly BRPE"),
+            ("Quarterly Big Room Retro", "Quarterly BR Retro"),
+            ("One Two Three Four Five", "One Two Three Four Five"),
+            ("Refresh (Access Token)", "Refresh (AT)"),
+            ("Refresh (US and) Tokyo", "Refresh (US and) Tokyo"),
+        ];
+
+        for (input, expected) in cases {
+            assert_eq!(shortener.shorten(input), expected, "input: {input}");
         }
     }
 }

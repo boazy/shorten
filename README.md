@@ -8,7 +8,7 @@ Shorten takes text input and reduces its length by applying abbreviations while 
 
 ## Features
 
-- **Context-aware abbreviation**: Attempts to abbreviate word pairs before individual words
+- **Context-aware abbreviation**: Matches phrases of up to 4 words (longest first) before individual words
 - **Case preservation**: Maintains original capitalization in abbreviations  
 - **Enclosed text handling**: Preserves formatting for text in parentheses, brackets, quotes, etc.
 - **Configurable abbreviations**: Support for custom abbreviation files

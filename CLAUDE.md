@@ -48,7 +48,7 @@ This is a Rust command-line text shortening utility called "shorten". It takes t
 
 ### Key Features
 
-- **Context-aware abbreviation**: Attempts to abbreviate word pairs before individual words
+- **Context-aware abbreviation**: Matches phrases of up to 4 words (longest first) before individual words
 - **Case preservation**: Maintains original capitalization in abbreviations
 - **Enclosed text handling**: Preserves formatting for text in parentheses, brackets, quotes, etc.
 - **Stop word removal**: Uses `stop-words.txt` for common words to remove
