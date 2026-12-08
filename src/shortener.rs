@@ -180,7 +180,7 @@ impl EnclosedWord<'_> {
     }
 }
 
-fn process_enclosed_word(input: &str) -> EnclosedWord {
+fn process_enclosed_word(input: &str) -> EnclosedWord<'_> {
     let opener_len = input.chars().take_while(|c| c.is_opener()).count();
     let closer_len = input.chars().rev().take_while(|c| c.is_closer()).count();
     EnclosedWord {

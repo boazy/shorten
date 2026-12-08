@@ -60,7 +60,7 @@ impl Abbreviator {
         Self::from_lines(file.lines())
     }
 
-    pub fn abbreviate(&self, text: &str) -> Option<Abbreviation> {
+    pub fn abbreviate(&self, text: &str) -> Option<Abbreviation<'_>> {
         if !self.has_matchers {
             return None;
         }
@@ -106,7 +106,7 @@ struct Abbrev {
 }
 
 impl Abbrev {
-    fn with_matching_case_to(&self, original_text: &str) -> Abbreviation {
+    fn with_matching_case_to(&self, original_text: &str) -> Abbreviation<'_> {
         let is_title_case = original_text.chars().next().map(|c| c.is_uppercase()).unwrap_or(false);
         match (is_title_case, &self.title_case_version) {
             (true, Some(title_case)) => Abbreviation { text: title_case, attach_to_previous: self.attach_to_previous },
