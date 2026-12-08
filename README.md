@@ -69,7 +69,7 @@ Rescheduled =
 
 - **Basic**: `Original Text = abbrev`
 - **Attach to previous**: `Original Text = <+abbrev` (no space before)
-- **Regex**: `/pattern/flags = replacement`
+- **Regex**: `/pattern/flags = replacement` (matches anywhere in a single word; a multi-word phrase must match whole)
 - **Remove**: `Original Text =` (empty abbreviation removes the word)
 
 ## Examples

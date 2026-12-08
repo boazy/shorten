@@ -266,4 +266,21 @@ mod tests {
             assert_eq!(shortener.shorten(input), expected, "input: {input}");
         }
     }
+
+    #[test]
+    fn test_regex_does_not_swallow_phrase_context() {
+        let shortener = shortener(r#"
+            /Meeting$/i               = Mtg
+            /^big room planning$/i    = BRP
+        "#);
+
+        let cases = [
+            ("Quarterly Platform Design Meeting", "Quarterly Platform Design Mtg"),
+            ("Quarterly Big Room Planning Sync", "Quarterly BRP Sync"),
+        ];
+
+        for (input, expected) in cases {
+            assert_eq!(shortener.shorten(input), expected, "input: {input}");
+        }
+    }
 }

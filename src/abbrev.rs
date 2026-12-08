@@ -40,7 +40,7 @@ impl Abbreviator {
                         replace_matchers.insert(matcher.clone(), abbrev);
                     }
                 }
-                AbbrevMatcher::Regex(_) => {
+                AbbrevMatcher::Regex { .. } => {
                     regex_matchers.push(abbrev);
                 }
             }
@@ -79,11 +79,15 @@ impl Abbreviator {
             return Some(abbrev.with_matching_case_to(text));
         }
 
+        // A single word keeps substring matching; a phrase must match whole,
+        // or a regex hitting one word would swallow the words around it.
+        let is_phrase = text.split_whitespace().nth(1).is_some();
         for abbrev in &self.regex_matchers {
-            let AbbrevMatcher::Regex(re) = &abbrev.matcher else {
+            let AbbrevMatcher::Regex { word, phrase } = &abbrev.matcher else {
                 continue
             };
 
+            let re = if is_phrase { phrase } else { word };
             if re.is_match(text) {
                 return Some(abbrev.with_matching_case_to(text));
             }
@@ -95,7 +99,12 @@ impl Abbreviator {
 
 enum AbbrevMatcher {
     Lowercase(String),
-    Regex(Regex),
+    Regex {
+        /// The pattern as written: matches anywhere in a single word.
+        word: Regex,
+        /// The pattern anchored to the whole text, for multi-word phrases.
+        phrase: Regex,
+    },
 }
 
 struct Abbrev {
@@ -150,12 +159,16 @@ fn parse_abbrev(line: &str) -> eyre::Result<Abbrev> {
             bail!("Invalid regex, no closing '/' found");
         };
         let flags = &regex_matcher[closing_pos + 1..];
-        let re = RegexBuilder::new(&regex_matcher[..closing_pos])
-            .case_insensitive(flags.contains('i'))
-            .build()?;
+        let pattern = &regex_matcher[..closing_pos];
+        let build = |pattern: &str| {
+            RegexBuilder::new(pattern).case_insensitive(flags.contains('i')).build()
+        };
 
         Ok(Abbrev {
-            matcher: AbbrevMatcher::Regex(re),
+            matcher: AbbrevMatcher::Regex {
+                word: build(pattern)?,
+                phrase: build(&format!("^(?:{pattern})$"))?,
+            },
             abbrev: abbrev.to_string(),
             title_case_version,
             attach_to_previous,
